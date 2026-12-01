@@ -212,7 +212,9 @@ jobs:
           TAG_ARG=""
           if [ "$TARGET_TAG" != "$TAG" ]; then
             if gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release delete "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --yes || true
+              gh release delete "$TARGET_TAG" --cleanup-tag --repo "$GITHUB_REPOSITORY" --yes || true
+            else
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TARGET_TAG" >/dev/null 2>&1 || true
             fi
             TAG_ARG="--tag $TARGET_TAG"
           fi
@@ -220,6 +222,14 @@ jobs:
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --title "$TITLE" $TAG_ARG --notes-file final.md
           else
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --title "$TITLE" $TAG_ARG --notes-file final.md
+          fi
+          if [ "$TARGET_TAG" != "$TAG" ]; then
+            PREFIX="${{ inputs.patch_source }}-v"
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select((.draft | not) and (.tag_name | startswith(\"$PREFIX\")) and (.tag_name != \"$TARGET_TAG\")) | .tag_name" | \
+              while IFS= read -r old_tag; do
+                [ -n "$old_tag" ] && gh release delete "$old_tag" --cleanup-tag --repo "$GITHUB_REPOSITORY" --yes || true
+              done
           fi
 
       - name: Send Telegram notification
